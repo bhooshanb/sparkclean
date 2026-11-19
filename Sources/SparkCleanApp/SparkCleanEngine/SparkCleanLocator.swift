@@ -48,7 +48,7 @@ struct SparkCleanLocator {
         // 2. Well-known locations (Homebrew's /usr/local and /opt/homebrew first).
         for path in Self.wellKnownPaths where FileManager.default.isExecutableFile(atPath: path) {
             return SparkCleanLocatorResult(
-                url: URL(fileURLWithPath: path), version: nil, source: .init(rawValue: path) ?? .path)
+                url: URL(fileURLWithPath: path), version: nil, source: .init(rawValue: (path as NSString).deletingLastPathComponent) ?? .localBin)
         }
 
         // 3. Repository checkout (development).

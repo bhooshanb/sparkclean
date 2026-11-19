@@ -36,7 +36,7 @@ struct SparkCleanClient: Sendable {
 
     /// Fetch `mo --version` output, e.g. "Mole version 1.53.0".
     func version(of found: SparkCleanLocatorResult? = nil) async -> String? {
-        let target = found ?? locator.locate()
+        let target = found ?? effectiveLocator.locate()
         guard let mo = target?.url.path else { return nil }
         guard let result = try? await runner.run(mo, arguments: ["--version"], timeout: 15) else {
             return nil
@@ -94,6 +94,9 @@ struct SparkCleanClient: Sendable {
         let existing = Set(readWhitelist())
         let additions = patterns.filter { !existing.contains($0) }
         guard !additions.isEmpty else { return }
+        if !FileManager.default.fileExists(atPath: path) {
+            FileManager.default.createFile(atPath: path, contents: nil)
+        }
         let handle = try FileHandle(forWritingTo: URL(fileURLWithPath: path))
         defer { try? handle.close() }
         try handle.seekToEnd()
@@ -141,7 +144,7 @@ struct SparkCleanClient: Sendable {
         let result = try await runner.runWithStdin(
             mo,
             arguments: ["uninstall", app.uninstallName],
-            stdin: Data("y\n".utf8),
+            stdin: Data("y\ny\n".utf8),
             timeout: 15 * 60)
         guard result.succeeded else {
             throw SparkCleanClientError.invalidOutput(stderrSummary(result))

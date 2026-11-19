@@ -134,11 +134,11 @@ struct FoundationProcessRunner: ProcessRunning {
         let stderrPipe = Pipe()
         process.standardOutput = stdoutPipe
         process.standardError = stderrPipe
-        if let stdin {
-            let stdinPipe = Pipe()
-            process.standardInput = stdinPipe
-            stdinPipe.fileHandleForWriting.write(stdin)
-            try? stdinPipe.fileHandleForWriting.close()
+        var stdinPipe: Pipe?
+        if stdin != nil {
+            let pipe = Pipe()
+            process.standardInput = pipe
+            stdinPipe = pipe
         } else {
             process.standardInput = FileHandle.nullDevice
         }
@@ -147,6 +147,15 @@ struct FoundationProcessRunner: ProcessRunning {
             try process.run()
         } catch {
             throw ProcessError.launchFailed("\(executable): \(error.localizedDescription)")
+        }
+
+        // Feed stdin only after launch, off the caller's thread: writing more
+        // than the pipe buffer (~64 KiB) before the child reads would block.
+        if let stdin, let writer = stdinPipe?.fileHandleForWriting {
+            Task.detached {
+                try? writer.write(contentsOf: stdin)
+                try? writer.close()
+            }
         }
 
         // Capture output concurrently so large pipes never deadlock.
@@ -191,23 +200,22 @@ struct FoundationProcessRunner: ProcessRunning {
         while true {
             let chunk = handle.availableData
             if chunk.isEmpty { break }
-            data.append(chunk)
-            if data.count >= cap {
-                // Drain quietly past the cap without storing more.
-                continue
+            // Past the cap, keep draining (so the child never blocks on a
+            // full pipe) but stop storing.
+            if data.count < cap {
+                data.append(chunk.prefix(cap - data.count))
             }
         }
         return data
     }
 
     private static func waitWithTimeout(_ process: Process, timeout: TimeInterval?) async -> Bool {
-        guard let timeout, timeout > 0 else {
-            process.waitUntilExit()
-            return false
-        }
-        let deadline = Date().addingTimeInterval(timeout)
+        // Poll rather than waitUntilExit(): blocking would pin a cooperative
+        // thread and ignore task cancellation.
+        let deadline = timeout.flatMap { $0 > 0 ? Date().addingTimeInterval($0) : nil }
         while process.isRunning {
-            if Date() >= deadline { return true }
+            if Task.isCancelled { return false }
+            if let deadline, Date() >= deadline { return true }
             try? await Task.sleep(nanoseconds: 50_000_000)
         }
         return false
@@ -254,7 +262,8 @@ struct FoundationProcessRunner: ProcessRunning {
 
             Task.detached {
                 process.waitUntilExit()
-                readTask.cancel()
+                // Let the reader drain to EOF so trailing lines are not lost.
+                await readTask.value
                 if process.terminationStatus != 0 && process.terminationReason != .uncaughtSignal {
                     continuation.finish(
                         throwing: ProcessError.nonZeroExit(
