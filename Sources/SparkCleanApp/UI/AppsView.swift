@@ -700,7 +700,7 @@ struct StartupPane: View {
                     Text("Login-time agents")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(SparkCleanTheme.textPrimary)
-                    Text("Launch agents run at login. The Optimize pass audits these; removal stays with the CLI and System Settings.")
+                    Text("Switch an agent off to stop it starting at your next login. One that is running now keeps running.")
                         .font(.system(size: 11))
                         .foregroundStyle(SparkCleanTheme.textTertiary)
                 }
@@ -732,6 +732,14 @@ struct StartupPane: View {
             }
         }
         .onAppear { viewModel.loadStartupIfNeeded() }
+        .alert("Could not change this agent", isPresented: Binding(
+            get: { viewModel.agentError != nil },
+            set: { if !$0 { viewModel.agentError = nil } })
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(viewModel.agentError ?? "")
+        }
     }
 
     private var launchAgentsList: some View {
@@ -740,18 +748,28 @@ struct StartupPane: View {
                 SectionLabel(text: "Your launch agents (~/Library/LaunchAgents)")
                 if viewModel.userAgents.isEmpty { emptyNote("None.") }
                 ForEach(viewModel.userAgents, id: \.path) { agent in
-                    LaunchAgentRow(agent: agent)
+                    LaunchAgentRow(agent: agent) { viewModel.setAgent(agent, enabled: $0) }
                 }
 
-                SectionLabel(text: "All users (/Library/LaunchAgents) · changes need an administrator")
+                SectionLabel(text: "All users (/Library/LaunchAgents) · switches apply to your account only")
                     .padding(.top, 10)
                 if viewModel.systemAgents.isEmpty { emptyNote("None.") }
                 ForEach(viewModel.systemAgents, id: \.path) { agent in
-                    LaunchAgentRow(agent: agent)
+                    LaunchAgentRow(agent: agent) { viewModel.setAgent(agent, enabled: $0) }
                 }
 
-                SectionLabel(text: "Login items")
-                    .padding(.top, 10)
+                HStack {
+                    SectionLabel(text: "Login items")
+                    Spacer()
+                    Button("Manage in System Settings") {
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+                .padding(.top, 10)
                 loginItemsList
             }
             .padding(.horizontal, 36)
@@ -843,6 +861,7 @@ struct LoginItemRow: View {
 
 struct LaunchAgentRow: View {
     let agent: LaunchAgentInfo
+    let setEnabled: (Bool) -> Void
 
     var body: some View {
         SparkCleanCard(padding: 0) {
@@ -870,11 +889,16 @@ struct LaunchAgentRow: View {
                         .background(Capsule().fill(SparkCleanTheme.caution.opacity(0.16)))
                         .foregroundStyle(SparkCleanTheme.caution)
                 }
+                Toggle("Start \(agent.label) at login", isOn: Binding(
+                    get: { !agent.disabled }, set: setEnabled))
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .labelsHidden()
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
         .accessibilityLabel("Launch agent \(agent.label)\(agent.disabled ? ", disabled" : "")")
     }
 }

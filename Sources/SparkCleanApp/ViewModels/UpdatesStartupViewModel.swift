@@ -139,6 +139,8 @@ final class UpdatesStartupViewModel: ObservableObject {
         }
     }
 
+    @Published var agentError: String?
+
     func loadStartupIfNeeded() {
         guard startupPhase == .idle else { return }
         loadStartup()
@@ -149,14 +151,31 @@ final class UpdatesStartupViewModel: ObservableObject {
         Task { [weak self] in
             guard let self else { return }
             // Launch agents are parsed natively — fast and no TCC prompt.
-            userAgents = SparkCleanClient.userLaunchAgents()
-            systemAgents = SparkCleanClient.systemLaunchAgents()
+            let overrides = (try? await LaunchAgentControl().overrides()) ?? [:]
+            userAgents = LaunchAgentControl.applying(overrides, to: SparkCleanClient.userLaunchAgents())
+            systemAgents = LaunchAgentControl.applying(overrides, to: SparkCleanClient.systemLaunchAgents())
             // Login items need AppleScript (System Events); may be denied.
             let login = await Self.readLoginItems()
             loginItems = login.items
             loginItemsUnavailable = login.errorCode != nil
             loginItemsErrorCode = login.errorCode ?? 0
             startupPhase = .loaded
+        }
+    }
+
+    /// Turn a launch agent on or off, then show what launchd actually recorded.
+    func setAgent(_ agent: LaunchAgentInfo, enabled: Bool) {
+        Task { [weak self] in
+            guard let self else { return }
+            let control = LaunchAgentControl()
+            do {
+                try await control.setDisabled(!enabled, label: agent.label)
+                let overrides = try await control.overrides()
+                userAgents = LaunchAgentControl.applying(overrides, to: userAgents)
+                systemAgents = LaunchAgentControl.applying(overrides, to: systemAgents)
+            } catch {
+                agentError = error.localizedDescription
+            }
         }
     }
 

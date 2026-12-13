@@ -443,4 +443,31 @@ struct SparkCleanOutputParserTests {
         #expect(result.stderr == "warn\n")
         #expect(result.exitCode == 3)
     }
+
+    @Test func launchctlOverridesWinOverThePlist() {
+        let output = """
+        \tdisabled services = {
+        \t\t"com.example.off" => disabled
+        \t\t"com.example.on" => enabled
+        \t\t"com.example.old" => true
+        \t}
+        """
+        let overrides = LaunchAgentControl.parseOverrides(output)
+        #expect(overrides == ["com.example.off": true, "com.example.on": false, "com.example.old": true])
+        let agents = [
+            LaunchAgentInfo(path: "/a", label: "com.example.off", program: nil, disabled: false),
+            LaunchAgentInfo(path: "/b", label: "com.example.on", program: nil, disabled: true),
+            LaunchAgentInfo(path: "/c", label: "com.example.unlisted", program: nil, disabled: true),
+        ]
+        #expect(LaunchAgentControl.applying(overrides, to: agents).map(\.disabled) == [true, false, true])
+    }
+
+    @Test func launchAgentControlRefusesUnsafeLabels() async {
+        let control = LaunchAgentControl()
+        for label in ["", "com.apple.Finder", "a/b"] {
+            await #expect(throws: LaunchAgentControl.Failure.self) {
+                try await control.setDisabled(true, label: label)
+            }
+        }
+    }
 }
