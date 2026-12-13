@@ -410,4 +410,37 @@ struct SparkCleanOutputParserTests {
         #expect(try snapshot(40).fillingGPUUsage(8).gpu?.first?.usage == 40)
         #expect(try snapshot(-1).fillingGPUUsage(nil).gpu?.first?.usage == -1)
     }
+
+    @Test func adminStatusLinesAreNotCleanupRows() {
+        // Wording taken from Mole 1.77's clean.sh.
+        let output = """
+        ✓ Admin access available, system preview included
+
+        ➤ System
+          → System caches, 1.20GB dry
+        """
+        let summary = CleanOutputParser.parse(output, dryRun: true)
+        #expect(summary.items.count == 1)
+        #expect(summary.notices.isEmpty)
+    }
+
+    @Test func realCleanReportsSkippedSystemCleanup() {
+        let output = "  ☉ System-level cleanup skipped, requires sudo"
+        #expect(CleanOutputParser.parse(output, dryRun: false).notices.count == 1)
+        #expect(CleanOutputParser.parse(output, dryRun: true).notices.isEmpty)
+    }
+
+    @Test func adminSessionRunsNothingWithoutAccess() async throws {
+        let denied = AdminSession(sudo: "/usr/bin/false")
+        #expect(try await denied.run(["/bin/echo", "ran"], timeout: 30) == nil)
+    }
+
+    @Test func adminSessionRunsCommandWithoutATerminal() async throws {
+        let granted = AdminSession(sudo: "/usr/bin/true")
+        let script = "[ -t 0 ] || [ -t 1 ] && echo tty; echo ran; echo warn >&2; exit 3"
+        let result = try #require(try await granted.run(["/bin/sh", "-c", script], timeout: 30))
+        #expect(result.stdout == "ran\n")
+        #expect(result.stderr == "warn\n")
+        #expect(result.exitCode == 3)
+    }
 }

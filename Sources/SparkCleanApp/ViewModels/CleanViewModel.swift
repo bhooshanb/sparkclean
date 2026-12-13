@@ -82,12 +82,12 @@ final class CleanViewModel: ObservableObject {
 
     // MARK: Actions
 
-    func startScan() {
+    func startScan(includeSystem: Bool = false) {
         guard phase != .scanning, phase != .cleaning else { return }
         scanTask?.cancel()
         phase = .scanning
         progress = 0
-        statusLine = "Scanning your Mac"
+        statusLine = includeSystem ? "Scanning with administrator access" : "Scanning your Mac"
         lastError = nil
         summary = nil
         cleanResult = nil
@@ -96,7 +96,7 @@ final class CleanViewModel: ObservableObject {
         scanTask = Task { [weak self] in
             guard let self else { return }
             do {
-                let result = try await client.cleanDryRun()
+                let result = try await client.cleanDryRun(includeSystem: includeSystem)
                 guard !Task.isCancelled else { return }
                 stopProgressSimulation()
                 withAnimation(.easeOut(duration: 0.35)) {
@@ -143,6 +143,8 @@ final class CleanViewModel: ObservableObject {
     /// the app presents the CLI's own accounting.
     func performClean() {
         showConfirmation = false
+        // Clean what was previewed: ask for admin again only if the scan had it.
+        let includeSystem = summary?.includesSystem ?? false
         phase = .cleaning
         progress = 0
         statusLine = "Cleaning your Mac"
@@ -151,7 +153,7 @@ final class CleanViewModel: ObservableObject {
         scanTask = Task { [weak self] in
             guard let self else { return }
             do {
-                let result = try await client.clean()
+                let result = try await client.clean(includeSystem: includeSystem)
                 guard !Task.isCancelled else { return }
                 stopProgressSimulation()
                 withAnimation(.easeOut(duration: 0.35)) {

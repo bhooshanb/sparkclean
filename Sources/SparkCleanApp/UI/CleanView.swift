@@ -168,6 +168,20 @@ struct CleanResultsView: View {
                 .foregroundStyle(SparkCleanTheme.textTertiary)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
+                HStack(spacing: 10) {
+                    if summary.includesSystem {
+                        Label("System caches and logs are included.", systemImage: "lock.open")
+                            .foregroundStyle(SparkCleanTheme.textSecondary)
+                    } else {
+                        Button("Include System Junk…") { viewModel.startScan(includeSystem: true) }
+                            .buttonStyle(.bordered)
+                        Text("Asks for your administrator password, then scans again.")
+                            .foregroundStyle(SparkCleanTheme.textTertiary)
+                    }
+                    Spacer()
+                }
+                .font(.system(size: 12))
+
                 let grouped = Dictionary(grouping: summary.items, by: \.section)
                 ForEach(summary.sectionOrder, id: \.self) { section in
                     if let items = grouped[section] {
@@ -342,6 +356,12 @@ struct CleanConfirmationSheet: View {
                 .font(.system(size: 13))
                 .foregroundStyle(SparkCleanTheme.textSecondary)
 
+            if viewModel.summary?.includesSystem == true {
+                Label("Includes system junk. macOS will ask for your password again.", systemImage: "lock")
+                    .font(.system(size: 12))
+                    .foregroundStyle(SparkCleanTheme.textSecondary)
+            }
+
             SparkCleanCard {
                 VStack(alignment: .leading, spacing: 10) {
                     summaryRow("Total size", bytesText(viewModel.selectedBytes))
@@ -445,6 +465,13 @@ struct CleanCompleteView: View {
                 Text("Free space: \(free)")
                     .font(.system(size: 12, design: .monospaced))
                     .foregroundStyle(SparkCleanTheme.textTertiary)
+            }
+
+            ForEach(result?.notices ?? [], id: \.self) { notice in
+                Label(notice, systemImage: "info.circle")
+                    .font(.system(size: 12))
+                    .foregroundStyle(SparkCleanTheme.textTertiary)
+                    .padding(.horizontal, 28)
             }
 
             Button("Done") { viewModel.resetToIdle() }

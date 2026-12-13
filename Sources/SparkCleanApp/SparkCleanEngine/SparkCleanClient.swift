@@ -49,13 +49,16 @@ struct SparkCleanClient: Sendable {
 
     /// `mo clean --dry-run` — previews candidates and writes them to
     /// ~/.config/mole/clean-list.txt. Non-destructive.
-    func cleanDryRun() async throws -> CleanSummary {
-        let mo = try locate().url.path
-        let result = try await runner.run(mo, arguments: ["clean", "--dry-run"], timeout: 15 * 60)
+    /// `includeSystem` asks for an administrator password first, so Mole also
+    /// covers system caches and logs.
+    func cleanDryRun(includeSystem: Bool = false) async throws -> CleanSummary {
+        let (result, admin) = try await runClean(
+            ["clean", "--dry-run"], includeSystem: includeSystem, timeout: 15 * 60)
         guard result.succeeded else {
             throw SparkCleanClientError.invalidOutput(stderrSummary(result))
         }
-        let parsed = CleanOutputParser.parse(result.stdout, dryRun: true)
+        var parsed = CleanOutputParser.parse(result.stdout, dryRun: true)
+        parsed.includesSystem = admin
         // Enrich with the per-path preview list the CLI writes alongside.
         if parsed.paths.isEmpty, let paths = Self.readCleanPreviewList() {
             var summary = parsed
@@ -68,10 +71,11 @@ struct SparkCleanClient: Sendable {
     /// `mo clean` — real cleanup. The CLI validates, protects, whitelists, and
     /// logs every deletion itself; the app only presents the outcome.
     /// GPL-covered cleanup remains available without purchase or activation.
-    func clean() async throws -> CleanSummary {
-        let mo = try locate().url.path
-        let result = try await runner.run(mo, arguments: ["clean"], timeout: 30 * 60)
-        let summary = CleanOutputParser.parse(result.stdout, dryRun: false)
+    func clean(includeSystem: Bool = false) async throws -> CleanSummary {
+        let (result, admin) = try await runClean(
+            ["clean"], includeSystem: includeSystem, timeout: 30 * 60)
+        var summary = CleanOutputParser.parse(result.stdout, dryRun: false)
+        summary.includesSystem = admin
         // An incomplete run exits non-zero after it has already removed files;
         // report what was done instead of discarding it.
         let partial = summary.cancelled && summary.totalBytes != nil
@@ -80,6 +84,21 @@ struct SparkCleanClient: Sendable {
             throw SparkCleanClientError.invalidOutput(stderrSummary(result))
         }
         return summary
+    }
+
+    /// Runs `mo` with admin access when asked for and given, otherwise as usual.
+    private func runClean(
+        _ arguments: [String], includeSystem: Bool, timeout: TimeInterval
+    ) async throws -> (ProcessResult, admin: Bool) {
+        let mo = try locate().url.path
+        if includeSystem {
+            let session = AdminSession(runner: runner)
+            if let result = try await session.run([mo] + arguments, timeout: timeout) {
+                return (result, true)
+            }
+            try Task.checkCancellation()
+        }
+        return (try await runner.run(mo, arguments: arguments, timeout: timeout), false)
     }
 
     /// Mole's clean whitelist, with the installed Mole's defaults.

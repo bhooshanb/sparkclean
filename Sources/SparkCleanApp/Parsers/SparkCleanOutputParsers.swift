@@ -29,6 +29,8 @@ struct CleanSummary: Equatable, Sendable {
     var headLine: String?
     /// Caveats Mole prints outside the category list (admin access, open apps).
     var notices: [String] = []
+    /// The run had administrator access, so system caches and logs are in it.
+    var includesSystem = false
 
     var selectedBytes: Int64? { totalBytes }
 
@@ -79,6 +81,18 @@ enum CleanOutputParser {
             if plain.hasPrefix("➤") {
                 currentSection = plain.dropFirst(1).trimmingCharacters(in: .whitespaces)
                 if !sectionOrder.contains(currentSection) { sectionOrder.append(currentSection) }
+                continue
+            }
+
+            // Status lines about the sudo session, not cleanup rows.
+            if plain.contains("Admin access") || plain.contains("System-level cleanup enabled") {
+                continue
+            }
+
+            if plain.contains("System-level cleanup skipped") {
+                if !dryRun {
+                    notices.append("System caches and logs were not cleaned: no administrator access.")
+                }
                 continue
             }
 
