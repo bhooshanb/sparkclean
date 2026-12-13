@@ -82,6 +82,24 @@ final class CleanViewModel: ObservableObject {
 
     // MARK: Actions
 
+    /// Asked before the first scan, so system junk doesn't take a second pass.
+    /// The answer is kept until the app quits.
+    @Published var showSystemChoice = false
+    private(set) var includeSystemChoice: Bool?
+
+    func scan() {
+        guard let includeSystem = includeSystemChoice else {
+            showSystemChoice = true
+            return
+        }
+        startScan(includeSystem: includeSystem)
+    }
+
+    func chooseSystem(_ include: Bool) {
+        includeSystemChoice = include
+        startScan(includeSystem: include)
+    }
+
     func startScan(includeSystem: Bool = false) {
         guard phase != .scanning, phase != .cleaning else { return }
         scanTask?.cancel()
@@ -99,6 +117,8 @@ final class CleanViewModel: ObservableObject {
                 let result = try await client.cleanDryRun(includeSystem: includeSystem)
                 guard !Task.isCancelled else { return }
                 stopProgressSimulation()
+                // Skipped at the password dialog: don't keep prompting.
+                if includeSystem, !result.includesSystem { includeSystemChoice = false }
                 withAnimation(.easeOut(duration: 0.35)) {
                     self.summary = result
                     self.selectedItems = Set(result.items.filter { !$0.skipped }.map(\.id))

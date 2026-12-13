@@ -36,6 +36,13 @@ struct CleanView: View {
         )
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Clean dashboard")
+        .confirmationDialog("Include system junk?", isPresented: $viewModel.showSystemChoice) {
+            Button("Include System Junk") { viewModel.chooseSystem(true) }
+            Button("Skip System Junk") { viewModel.chooseSystem(false) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("System caches and logs need your administrator password.")
+        }
         .sheet(isPresented: $viewModel.showConfirmation) {
             CleanConfirmationSheet(viewModel: viewModel)
         }
@@ -77,7 +84,7 @@ struct CleanIdleView: View {
             .accessibilityLabel("Categories: \(viewModel.subtitleParts.joined(separator: ", "))")
 
             Button {
-                viewModel.startScan()
+                viewModel.scan()
             } label: {
                 Text("Scan for Cleanup")
                     .font(.system(size: 15, weight: .semibold))
@@ -173,7 +180,7 @@ struct CleanResultsView: View {
                         Label("System caches and logs are included.", systemImage: "lock.open")
                             .foregroundStyle(SparkCleanTheme.textSecondary)
                     } else {
-                        Button("Include System Junk…") { viewModel.startScan(includeSystem: true) }
+                        Button("Include System Junk…") { viewModel.chooseSystem(true) }
                             .buttonStyle(.bordered)
                         Text("Asks for your administrator password, then scans again.")
                             .foregroundStyle(SparkCleanTheme.textTertiary)
@@ -188,6 +195,7 @@ struct CleanResultsView: View {
                         CleanSectionCard(
                             section: section,
                             items: items,
+                            listedBytes: summary.sectionSizes[section],
                             viewModel: viewModel)
                     }
                 }
@@ -213,7 +221,7 @@ struct CleanResultsHeader: View {
                     .foregroundStyle(SparkCleanTheme.textSecondary)
             }
             Spacer()
-            Button("Scan Again") { viewModel.startScan() }
+            Button("Scan Again") { viewModel.scan() }
             .buttonStyle(.bordered)
             .controlSize(.small)
             .tint(SparkCleanTheme.textSecondary)
@@ -225,11 +233,20 @@ struct CleanResultsHeader: View {
 struct CleanSectionCard: View {
     let section: String
     let items: [CleanCategoryItem]
+    /// Mole's preview-list total, used when the rows themselves have no size.
+    var listedBytes: Int64?
     @ObservedObject var viewModel: CleanViewModel
 
     private var isExpanded: Bool { viewModel.expandedSections.contains(section) }
-    private var sectionBytes: Int64 {
-        items.compactMap(\.estimatedBytes).reduce(0, +)
+    private var sectionBytes: Int64? {
+        let sizes = items.compactMap(\.estimatedBytes)
+        return sizes.isEmpty ? listedBytes : sizes.reduce(0, +)
+    }
+
+    private var sizeText: String {
+        if items.allSatisfy(\.skipped) { return "Not removed" }
+        // Never show "Zero KB" for a size Mole did not report.
+        return sectionBytes.map { bytesText($0) } ?? "Size not reported"
     }
 
     var body: some View {
@@ -247,7 +264,7 @@ struct CleanSectionCard: View {
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(SparkCleanTheme.textPrimary)
                         Spacer()
-                        Text(items.allSatisfy(\.skipped) ? "Not removed" : bytesText(sectionBytes))
+                        Text(sizeText)
                             .font(.system(size: 13, weight: .semibold, design: .rounded))
                             .foregroundStyle(SparkCleanTheme.accent)
                     }
@@ -257,7 +274,7 @@ struct CleanSectionCard: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(section) category")
-                .accessibilityValue("\(bytesText(sectionBytes)), \(items.count) items")
+                .accessibilityValue("\(sizeText), \(items.count) items")
                 .accessibilityHint(isExpanded ? "Collapse details" : "Expand details")
 
                 if isExpanded {
@@ -510,7 +527,7 @@ struct CleanFailedView: View {
                 .font(.system(size: 13))
                 .foregroundStyle(SparkCleanTheme.textSecondary)
             HStack {
-                Button("Try Again") { viewModel.startScan() }
+                Button("Try Again") { viewModel.scan() }
                 Button("Back") { viewModel.resetToIdle() }
             }
             .buttonStyle(.bordered)

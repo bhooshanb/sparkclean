@@ -59,6 +59,10 @@ struct SparkCleanClient: Sendable {
         }
         var parsed = CleanOutputParser.parse(result.stdout, dryRun: true)
         parsed.includesSystem = admin
+        let listPath = NSString(string: "~/.config/mole/clean-list.txt").expandingTildeInPath
+        if let list = try? String(contentsOfFile: listPath, encoding: .utf8) {
+            parsed.sectionSizes = CleanOutputParser.previewSectionSizes(list)
+        }
         // Enrich with the per-path preview list the CLI writes alongside.
         if parsed.paths.isEmpty, let paths = Self.readCleanPreviewList() {
             var summary = parsed

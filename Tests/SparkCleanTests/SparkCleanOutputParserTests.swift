@@ -470,4 +470,20 @@ struct SparkCleanOutputParserTests {
             }
         }
     }
+
+    @Test func previewListGivesSectionSizes() {
+        let list = """
+        # Mole Cleanup Preview
+        #   /Users/*/Library/Caches/com.example.app  # 9GB
+
+        === System ===
+        /private/var/log/asl/a.asl  # 1.2MB
+        /private/var/log/with  # hash/b.log  # 800KB
+
+        === User essentials ===
+        /Users/me/Library/Caches/x  # 2KB, 3 items
+        """
+        #expect(CleanOutputParser.previewSectionSizes(list)
+            == ["System": 2_000_000, "User essentials": 2_000])
+    }
 }

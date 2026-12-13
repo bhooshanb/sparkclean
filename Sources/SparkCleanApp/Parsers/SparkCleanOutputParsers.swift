@@ -31,6 +31,8 @@ struct CleanSummary: Equatable, Sendable {
     var notices: [String] = []
     /// The run had administrator access, so system caches and logs are in it.
     var includesSystem = false
+    /// Section totals from Mole's preview list, for rows that carry no size.
+    var sectionSizes: [String: Int64] = [:]
 
     var selectedBytes: Int64? { totalBytes }
 
@@ -185,6 +187,23 @@ enum CleanOutputParser {
             totalBytes: totalBytes, itemCount: itemCount, categoryCount: categories,
             cancelled: cancelled, freeSpace: freeSpace, headLine: headLine,
             notices: notices)
+    }
+
+    /// Sum the "path  # 3.1MB" lines under each "=== Section ===" heading of
+    /// ~/.config/mole/clean-list.txt.
+    static func previewSectionSizes(_ list: String) -> [String: Int64] {
+        var sizes: [String: Int64] = [:]
+        var section: String?
+        for line in list.split(whereSeparator: \.isNewline) {
+            if line.hasPrefix("=== "), line.hasSuffix(" ===") {
+                section = String(line.dropFirst(4).dropLast(4))
+            } else if let section, !line.hasPrefix("#"),
+                      let comment = line.range(of: "  # ", options: .backwards),
+                      let bytes = parseSizeBytes(from: String(line[comment.upperBound...])) {
+                sizes[section, default: 0] += bytes
+            }
+        }
+        return sizes
     }
 
     /// "User app cache · 20 items, 15.46GB dry" → ("User app cache", "20 items, 15.46GB dry")
