@@ -172,7 +172,7 @@ struct SettingsView: View {
             }
 
             Spacer()
-            Text("License activation and checks use the SparkClean website’s secure server. The Dodo API secret is never included in this app.")
+            Text("License activation and checks go directly to Dodo Payments over HTTPS. No API secret is included in this app.")
                 .font(.system(size: 10))
                 .foregroundStyle(SparkCleanTheme.textTertiary)
         }

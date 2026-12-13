@@ -486,4 +486,62 @@ struct SparkCleanOutputParserTests {
         #expect(CleanOutputParser.previewSectionSizes(list)
             == ["System": 2_000_000, "User essentials": 2_000])
     }
+
+    private func dodo(
+        _ status: Int, _ body: String, products: Set<String> = [],
+        requests: RequestLog = RequestLog()
+    ) -> DodoLicenseClient {
+        DodoLicenseClient(productIDs: products) { request in
+            await requests.add(request)
+            let response = HTTPURLResponse(
+                url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
+            return (Data(body.utf8), response)
+        }
+    }
+
+    @MainActor @Test func storeLinkAndActivationUseTheSameProduct() {
+        #expect(DodoLicenseClient().productIDs == [DodoLicenseClient.sparkCleanProductID])
+        #expect(SparkCleanLicenseManager.purchaseURL.absoluteString
+            == "https://checkout.dodopayments.com/buy/pdt_0Nprlffo5loQH8LXIUrpw?quantity=1")
+    }
+
+    @Test func dodoActivationSendsDocumentedFields() async throws {
+        let log = RequestLog()
+        let id = try await dodo(201, #"{"id":"lki_1","product":{"product_id":"pdt_a"}}"#, requests: log)
+            .activate(licenseKey: "KEY", deviceName: "Mac")
+        #expect(id == "lki_1")
+        let request = try #require(await log.all.first)
+        #expect(request.url?.absoluteString == "https://live.dodopayments.com/licenses/activate")
+        let body = try JSONSerialization.jsonObject(with: request.httpBody!) as? [String: String]
+        #expect(body == ["license_key": "KEY", "name": "Mac"])
+    }
+
+    @Test func dodoActivationRefusesBadKeysAndOtherProducts() async throws {
+        for status in [403, 404, 422] {
+            await #expect(throws: SparkCleanLicenseError.self) {
+                try await dodo(status, "{}").activate(licenseKey: "KEY", deviceName: "Mac")
+            }
+        }
+        let log = RequestLog()
+        await #expect(throws: SparkCleanLicenseError.self) {
+            try await dodo(201, #"{"id":"lki_1","product":{"product_id":"pdt_other"}}"#,
+                           products: ["pdt_a"], requests: log)
+                .activate(licenseKey: "KEY", deviceName: "Mac")
+        }
+        #expect(await log.all.map(\.url?.path) == ["/licenses/activate", "/licenses/deactivate"])
+    }
+
+    @Test func dodoValidationReadsValidFlagAndReportsServerErrors() async throws {
+        #expect(try await dodo(200, #"{"valid":true}"#).validate(licenseKey: "K", instanceID: "I"))
+        #expect(try await dodo(200, #"{"valid":false}"#).validate(licenseKey: "K", instanceID: "I") == false)
+        // An outage must throw, not read as "invalid" and erase the stored key.
+        await #expect(throws: SparkCleanLicenseError.self) {
+            try await dodo(500, "").validate(licenseKey: "K", instanceID: "I")
+        }
+    }
+}
+
+actor RequestLog {
+    private(set) var all: [URLRequest] = []
+    func add(_ request: URLRequest) { all.append(request) }
 }

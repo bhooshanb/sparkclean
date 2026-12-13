@@ -23,12 +23,11 @@ enum SparkCleanLicenseError: LocalizedError {
 final class SparkCleanLicenseManager: ObservableObject {
     static let shared = SparkCleanLicenseManager()
 
-    // The Dodo API secret remains on the server; the app only calls these
-    // license endpoints over HTTPS.
-    private let apiBaseURL = URL(string: "https://apps.silverstonelabs.in")!
+    private let dodo = DodoLicenseClient()
 
     /// Where users buy a one-time license key (Dodo Payments storefront).
-    static let purchaseURL = URL(string: "https://apps.silverstonelabs.in/")!
+    static let purchaseURL = URL(string:
+        "https://checkout.dodopayments.com/buy/\(DodoLicenseClient.sparkCleanProductID)?quantity=1")!
     private let keychainService = "fun.sparkclean.app.license"
     private let keychainAccount = "dodo-license-key"
     private let instanceKeychainAccount = "dodo-license-instance-id"
@@ -87,21 +86,15 @@ final class SparkCleanLicenseManager: ObservableObject {
         isBusy = true
         defer { isBusy = false }
         do {
-            let result: ActivationResponse = try await post(
-                path: "/api/license/activate",
-                body: ["licenseKey": licenseKey, "deviceName": Host.current().localizedName ?? "Mac"]
-            )
-            guard result.activated, !result.licenseKeyInstanceId.isEmpty else {
-                setMessage("Dodo did not activate this license. Check the key and try again.")
-                return
-            }
+            let instanceId = try await dodo.activate(
+                licenseKey: licenseKey, deviceName: Host.current().localizedName ?? "Mac")
 
             // Save both values in Keychain. Do not mark the license activated
             // unless both credentials are durable on this Mac.
             do {
                 try Self.storeKey(licenseKey, service: keychainService, account: keychainAccount)
                 try Self.storeKey(
-                    result.licenseKeyInstanceId,
+                    instanceId,
                     service: keychainService,
                     account: instanceKeychainAccount
                 )
@@ -160,11 +153,7 @@ final class SparkCleanLicenseManager: ObservableObject {
         isBusy = true
         defer { isBusy = false }
         do {
-            let result: ValidationResponse = try await post(
-                path: "/api/license/validate",
-                body: ["licenseKey": licenseKey, "licenseKeyInstanceId": instanceId]
-            )
-            guard result.valid else {
+            guard try await dodo.validate(licenseKey: licenseKey, instanceID: instanceId) else {
                 clearStoredCredentials()
                 isActivated = false
                 lastChecked = Date()
@@ -188,39 +177,6 @@ final class SparkCleanLicenseManager: ObservableObject {
     private func setMessage(_ value: String, success: Bool = false) {
         message = value
         messageIsSuccess = success
-    }
-
-    private func post<T: Decodable>(path: String, body: [String: String]) async throws -> T {
-        var request = URLRequest(url: apiBaseURL.appending(path: path))
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
-        request.timeoutInterval = 20
-
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse else {
-            throw SparkCleanLicenseError.verificationFailed("The server returned an invalid response.")
-        }
-        guard (200..<300).contains(http.statusCode) else {
-            let payload = try? JSONDecoder().decode(ErrorResponse.self, from: data)
-            throw SparkCleanLicenseError.verificationFailed(
-                payload?.error ?? "License service returned an error (\(http.statusCode))."
-            )
-        }
-        return try JSONDecoder().decode(T.self, from: data)
-    }
-
-    private struct ActivationResponse: Decodable {
-        let activated: Bool
-        let licenseKeyInstanceId: String
-    }
-
-    private struct ValidationResponse: Decodable {
-        let valid: Bool
-    }
-
-    private struct ErrorResponse: Decodable {
-        let error: String
     }
 
     private static func readKey(service: String, account: String) -> String? {
