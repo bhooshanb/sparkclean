@@ -7,7 +7,6 @@ final class AppsViewModel: ObservableObject {
         case loading
         case loaded
         case planning
-        case cleaning
         case complete(String)
         case failed(String)
     }
@@ -17,7 +16,9 @@ final class AppsViewModel: ObservableObject {
     @Published var selectedApps: Set<String> = [] // by uninstall_name
     @Published var searchText = ""
     @Published var plan: UninstallPlan?
-    @Published var planApp: AppInventoryItem?
+    /// Apps the current plan was built for.
+    @Published var planApps: [AppInventoryItem] = []
+    @Published var removalError: String?
     @Published var showConfirmation = false
     @Published var lastError: SparkCleanUserError?
     @Published var expandedApp: String?
@@ -77,49 +78,51 @@ final class AppsViewModel: ObservableObject {
         }
     }
 
-    /// Load the real dry-run plan from `mo uninstall <name> --dry-run`, then
-    /// confirm (unless disabled in Settings). The plan is always fetched — it
-    /// is what performs the uninstall through Mole.
+    /// Load the real dry-run plan for every selected app, then confirm (unless
+    /// disabled in Settings).
     func requestRemove() {
-        guard let first = selectedItems.first else { return }
-        planApp = first
+        let items = selectedItems
+        guard !items.isEmpty, phase != .planning else { return }
+        planApps = items
+        plan = nil
+        removalError = nil
         phase = .planning
         Task { [weak self] in
             guard let self else { return }
             do {
-                let fetched = try await client.uninstallPlan(app: first)
+                let fetched = try await client.uninstallPlan(apps: items)
                 plan = fetched
                 phase = .loaded
-                if SparkCleanPreferences.shared.confirmBeforeUninstall {
+                if fetched.files.isEmpty && fetched.refusals.isEmpty {
+                    removalError = "Mole did not report anything it can remove."
+                } else if SparkCleanPreferences.shared.confirmBeforeUninstall
+                            || !fetched.refusals.isEmpty {
                     showConfirmation = true
                 } else {
                     performUninstall()
                 }
             } catch {
                 phase = .loaded
-                lastError = SparkCleanUserError(kind: .scanFailed(String(describing: error)))
+                removalError = String(describing: error)
             }
         }
     }
 
-    /// Confirmed uninstall via the real `mo uninstall <name>`.
+    /// Continue in Terminal, where Mole asks for the final confirmation.
     func performUninstall() {
-        guard let app = planApp else { return }
         showConfirmation = false
-        phase = .cleaning
-        Task { [weak self] in
-            guard let self else { return }
-            do {
-                let result = try await client.uninstall(app: app)
-                SparkCleanPreferences.shared.cleanWatchUninstallCount += 1
-                selectedApps.remove(app.uninstallName)
-                apps.removeAll { $0.uninstallName == app.uninstallName }
-                phase = .complete(result.summaryLine ?? "\(app.name) removed")
-                planApp = nil
-            } catch {
-                phase = .failed(String(describing: error))
-                lastError = SparkCleanUserError(kind: .scanFailed(String(describing: error)))
+        guard !planApps.isEmpty, plan?.files.isEmpty == false else { return }
+        do {
+            let script = try client.uninstallInTerminalScript(apps: planApps)
+            guard NSWorkspace.shared.open(script) else {
+                removalError = "Terminal could not be opened."
+                return
             }
+            selectedApps.removeAll()
+            planApps = []
+            phase = .complete("Confirm the uninstall in Terminal, then refresh this list.")
+        } catch {
+            removalError = String(describing: error)
         }
     }
 

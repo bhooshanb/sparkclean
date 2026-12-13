@@ -152,57 +152,50 @@ final class UpdatesStartupViewModel: ObservableObject {
             userAgents = SparkCleanClient.userLaunchAgents()
             systemAgents = SparkCleanClient.systemLaunchAgents()
             // Login items need AppleScript (System Events); may be denied.
-            loginItems = await Self.readLoginItems()
-            loginItemsUnavailable = loginItems.isEmpty && Self.loginItemsDenied
-            loginItemsErrorCode = Self.loginItemsErrorCode
+            let login = await Self.readLoginItems()
+            loginItems = login.items
+            loginItemsUnavailable = login.errorCode != nil
+            loginItemsErrorCode = login.errorCode ?? 0
             startupPhase = .loaded
         }
     }
 
-    private static var loginItemsDenied = false
-
     /// Reads classic login items (name + app path) via System Events.
     /// Requires NSAppleEventsUsageDescription in Info.plist; without it macOS
     /// denies the Apple Event silently with error -1743.
-    private static func readLoginItems() async -> [LoginItemInfo] {
+    private static func readLoginItems() async -> (items: [LoginItemInfo], errorCode: Int?) {
+        // One "name<tab>path" line per item: a list result has no string value.
         let source = """
         tell application "System Events"
-            get {name, path} of every login item
+            set out to ""
+            repeat with anItem in login items
+                set out to out & (name of anItem) & tab & (path of anItem) & linefeed
+            end repeat
+            return out
         end tell
         """
         return await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 var error: NSDictionary?
                 guard let output = osascript(source, error: &error) else {
-                    // AppleScript error dict key "OSAErrorNumber"; -1743 = user
-                    // / system denied the Apple Event.
-                    let code = (error?["OSAErrorNumber"] as? Int) ?? 0
-                    Task { @MainActor in
-                        Self.loginItemsDenied = true
-                        Self.loginItemsErrorCode = code
-                    }
-                    continuation.resume(returning: [])
+                    // -1743 = the user or system denied the Apple Event.
+                    let code = (error?[NSAppleScript.errorNumber] as? Int) ?? 0
+                    continuation.resume(returning: ([], code))
                     return
                 }
-                // Output is a flat list: name1, name2, …, path1, path2, …
-                let parts = output
-                    .split(separator: ",")
-                    .map { $0.trimmingCharacters(in: .whitespaces) }
-                let count = parts.count / 2
-                let names = Array(parts.prefix(count))
-                let paths = Array(parts.suffix(count))
-                let items = (0..<count).map { i in
-                    LoginItemInfo(name: names[i], path: paths[i])
-                }
-                Task { @MainActor in
-                    Self.loginItemsDenied = false
-                }
-                continuation.resume(returning: items)
+                continuation.resume(returning: (parseLoginItems(output), nil))
             }
         }
     }
 
-    private static var loginItemsErrorCode = 0
+    nonisolated static func parseLoginItems(_ output: String) -> [LoginItemInfo] {
+        output.split(whereSeparator: \.isNewline).map { line in
+            let fields = line.split(separator: "\t", maxSplits: 1, omittingEmptySubsequences: false)
+                .map(String.init)
+            let path = fields.count > 1 && fields[1] != "missing value" ? fields[1] : ""
+            return LoginItemInfo(name: fields[0], path: path)
+        }
+    }
 
     private nonisolated static func osascript(_ source: String, error: inout NSDictionary?) -> String? {
         let script = NSAppleScript(source: source)

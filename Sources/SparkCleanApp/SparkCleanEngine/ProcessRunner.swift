@@ -44,7 +44,6 @@ struct ProcessResult: Sendable, Equatable {
 enum ProcessError: Error, Equatable {
     case launchFailed(String)
     case timedOut
-    case cancelled
     case nonZeroExit(code: Int32, stderr: String)
 }
 
@@ -168,7 +167,7 @@ struct FoundationProcessRunner: ProcessRunning {
             if process.isRunning { process.terminate() }
             _ = await stdoutTask.value
             _ = await stderrTask.value
-            throw ProcessError.cancelled
+            throw CancellationError()
         }
 
         if timedOut {
@@ -283,6 +282,15 @@ enum ProcessEnvironment {
         var env = ProcessInfo.processInfo.environment
         env["LC_ALL"] = "C"
         env["LANG"] = "C"
+        // Apps launched from Finder get a minimal PATH; without these Mole
+        // silently skips Homebrew, Docker, bun, pip and gh cleanup.
+        let home = NSHomeDirectory()
+        let toolPaths = ["/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin",
+                         "\(home)/.local/bin", "\(home)/.bun/bin"]
+        let inherited = (env["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin")
+            .split(separator: ":").map(String.init)
+        env["PATH"] = (inherited + toolPaths.filter { !inherited.contains($0) })
+            .joined(separator: ":")
         env.removeValue(forKey: "MOLE_TEST_MODE")
         env.removeValue(forKey: "MOLE_TEST_NO_AUTH")
         return env

@@ -44,6 +44,8 @@ final class CleanViewModel: ObservableObject {
     /// Total size of currently selectable (non-skipped) candidates.
     var reclaimableBytes: Int64? {
         guard let summary else { return nil }
+        // Rows overlap (a browser cache is also inside "User app cache"), so prefer Mole's total.
+        if let total = summary.totalBytes { return total }
         return summary.items
             .filter { !$0.skipped }
             .compactMap(\.estimatedBytes)
@@ -52,6 +54,11 @@ final class CleanViewModel: ObservableObject {
 
     var selectedBytes: Int64? {
         guard let summary else { return nil }
+        // A CLI total is for the whole clean plan; the row sizes may be partial
+        // or contain nested subtotals, so don't sum them and show a conflicting figure.
+        if selectedItems == selectableIDs, summary.hasAuthoritativeTotal {
+            return summary.totalBytes
+        }
         let selected = summary.items.filter { selectedItems.contains($0.id) }
         let bytes = selected.compactMap(\.estimatedBytes).reduce(0, +)
         return bytes

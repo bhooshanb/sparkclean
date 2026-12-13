@@ -59,6 +59,7 @@ struct AnalyzeView: View {
         .sheet(isPresented: $viewModel.showTrashConfirmation) {
             TrashConfirmationSheet(viewModel: viewModel)
         }
+        .accessibilityElement(children: .contain)
         .accessibilityLabel("Analyze")
     }
 }
@@ -95,6 +96,7 @@ struct AnalyzeToolbar: View {
             }
             .pickerStyle(.menu)
             .controlSize(.small)
+            .fixedSize()
             .accessibilityLabel("Sort list by")
         }
         .padding(.horizontal, 16)
@@ -537,6 +539,7 @@ struct TrashConfirmationSheet: View {
         .padding(24)
         .frame(width: 440, height: 220)
         .background(SparkCleanTheme.panel)
+        .accessibilityElement(children: .contain)
         .accessibilityLabel("Move to Trash confirmation")
     }
 }

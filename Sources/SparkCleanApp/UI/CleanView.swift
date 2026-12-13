@@ -34,6 +34,7 @@ struct CleanView: View {
                 startPoint: .top, endPoint: .bottom)
             .ignoresSafeArea()
         )
+        .accessibilityElement(children: .contain)
         .accessibilityLabel("Clean dashboard")
         .sheet(isPresented: $viewModel.showConfirmation) {
             CleanConfirmationSheet(viewModel: viewModel)
@@ -157,6 +158,16 @@ struct CleanResultsView: View {
             CleanResultsHeader(viewModel: viewModel)
 
             if let summary = viewModel.summary {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(summary.notices, id: \.self) { notice in
+                        Label(notice, systemImage: "info.circle")
+                    }
+                    Text("Category sizes can overlap; the total counts each file once.")
+                }
+                .font(.system(size: 12))
+                .foregroundStyle(SparkCleanTheme.textTertiary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
                 let grouped = Dictionary(grouping: summary.items, by: \.section)
                 ForEach(summary.sectionOrder, id: \.self) { section in
                     if let items = grouped[section] {
@@ -222,7 +233,7 @@ struct CleanSectionCard: View {
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(SparkCleanTheme.textPrimary)
                         Spacer()
-                        Text(bytesText(sectionBytes))
+                        Text(items.allSatisfy(\.skipped) ? "Not removed" : bytesText(sectionBytes))
                             .font(.system(size: 13, weight: .semibold, design: .rounded))
                             .foregroundStyle(SparkCleanTheme.accent)
                     }
@@ -327,7 +338,7 @@ struct CleanConfirmationSheet: View {
                     .font(.system(size: 17, weight: .bold))
             }
 
-            Text("SparkClean will remove the selected categories using its validated cleanup engine. Deletions are permanent for caches; uninstall operations route through the Trash.")
+            Text("SparkClean will run mo clean, which removes everything listed below that is still eligible. Deletions are permanent for caches; uninstall operations route through the Trash.")
                 .font(.system(size: 13))
                 .foregroundStyle(SparkCleanTheme.textSecondary)
 
@@ -378,6 +389,7 @@ struct CleanConfirmationSheet: View {
         .padding(24)
         .frame(width: 480, height: 520)
         .background(SparkCleanTheme.panel)
+        .accessibilityElement(children: .contain)
         .accessibilityLabel("Cleanup confirmation")
     }
 
@@ -410,7 +422,7 @@ struct CleanCompleteView: View {
             .padding(.top, 46)
             .accessibilityHidden(true)
 
-            Text("Cleaning Complete")
+            Text(viewModel.cleanResult?.cancelled == true ? "Cleanup Incomplete" : "Cleaning Complete")
                 .font(SparkCleanTheme.metric(32))
                 .foregroundStyle(SparkCleanTheme.textPrimary)
 

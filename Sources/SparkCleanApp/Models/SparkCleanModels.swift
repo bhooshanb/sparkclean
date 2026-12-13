@@ -19,7 +19,7 @@ struct MetricsSnapshot: Codable, Equatable {
     var disks: [DiskStatus]?
     var trashSize: Int64?
     var trashApprox: Bool?
-    var diskIO: DiskIOStatus?
+    var diskIo: DiskIOStatus?
     var network: [NetworkStatus]?
     var networkHistory: NetworkHistory?
     var proxy: ProxyStatus?
@@ -40,7 +40,7 @@ struct MetricsSnapshot: Codable, Equatable {
 struct HardwareInfo: Codable, Equatable {
     var model: String?
     var cpuModel: String?
-    var totalRAM: String?
+    var totalRam: String?
     var diskSize: String?
     var osVersion: String?
     var refreshRate: String?

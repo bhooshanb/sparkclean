@@ -15,6 +15,7 @@ struct SettingsView: View {
     @State private var licenseKey = ""
     @State private var whitelist: [String] = []
     @State private var newRule = ""
+    @State private var whitelistError: String?
     @State private var cliVersion: String? = nil
     @State private var cliVersionFailed = false
     @Environment(\.dismiss) private var dismiss
@@ -57,12 +58,13 @@ struct SettingsView: View {
         .frame(width: 600, height: 500)
         .background(SparkCleanTheme.panel)
         .onAppear {
-            whitelist = SparkCleanClient().readWhitelist()
+            loadWhitelist()
             fetchCLIVersion()
             if license.isActivated {
                 Task { await license.validate() }
             }
         }
+        .accessibilityElement(children: .contain)
         .accessibilityLabel("Settings")
     }
 
@@ -187,7 +189,7 @@ struct SettingsView: View {
     private var cleaningTab: some View {
         VStack(alignment: .leading, spacing: 10) {
             SectionLabel(text: "Protected caches (mo clean --whitelist)")
-            Text("These patterns are passed to the CLI verbatim; anything matching them is never touched. One glob per line.")
+            Text("Anything matching these patterns is never cleaned. Mole's default protections are listed until you save your own set, and are kept in it.")
                 .font(.system(size: 11))
                 .foregroundStyle(SparkCleanTheme.textSecondary)
 
@@ -209,23 +211,43 @@ struct SettingsView: View {
                     .textFieldStyle(.roundedBorder)
                     .font(SparkCleanTheme.mono)
                 Button("Add") {
-                    guard !newRule.isEmpty else { return }
-                    whitelist.append(newRule)
+                    let rule = newRule.trimmingCharacters(in: .whitespaces)
+                    guard !rule.isEmpty, !whitelist.contains(rule) else { return }
+                    whitelist.append(rule)
                     newRule = ""
                     saveWhitelist()
                 }
-                .disabled(newRule.isEmpty)
+                .disabled(newRule.isEmpty || whitelistError != nil)
+            }
+
+            if let whitelistError {
+                Text(whitelistError)
+                    .font(.system(size: 11))
+                    .foregroundStyle(SparkCleanTheme.caution)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(16)
     }
 
+    private func loadWhitelist() {
+        do {
+            whitelist = try SparkCleanClient().whitelist().rules()
+            whitelistError = nil
+        } catch {
+            whitelist = []
+            whitelistError = error.localizedDescription
+        }
+    }
+
     private func saveWhitelist() {
-        let path = NSString(string: "~/.config/mole/whitelist").expandingTildeInPath
-        let dir = (path as NSString).deletingLastPathComponent
-        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-        let content = whitelist.joined(separator: "\n") + "\n"
-        try? content.write(toFile: path, atomically: true, encoding: .utf8)
+        do {
+            try SparkCleanClient().whitelist().save(whitelist)
+            whitelistError = nil
+        } catch {
+            loadWhitelist()
+            whitelistError = error.localizedDescription
+        }
     }
 
     // MARK: Analyze
@@ -262,7 +284,9 @@ struct SettingsView: View {
 
     private var advancedTab: some View {
         Form {
+            Text("Command-line tool path override")
             TextField("Command-line tool path override", text: $prefs.cliPathOverride)
+                .labelsHidden()
                 .font(SparkCleanTheme.mono)
             Text("Leave empty to auto-detect (/usr/local/bin/mo, /opt/homebrew/bin/mo, ~/.local/bin/mo, PATH).")
                 .font(.system(size: 11))

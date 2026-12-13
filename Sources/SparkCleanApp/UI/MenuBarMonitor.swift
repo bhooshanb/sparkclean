@@ -57,17 +57,6 @@ final class MenuBarStatusItemController: ObservableObject {
     }
 }
 
-/// Menu bar scene hosting the compact SparkClean monitor. Installation happens in
-/// ContentView's onAppear (a Settings-scene onAppear only fires when the user
-/// opens Settings, which left the icon missing at launch).
-struct MenuBarScene: Scene {
-    let appModel: AppViewModel
-
-    var body: some Scene {
-        Settings { EmptyView() }
-    }
-}
-
 // MARK: - Panel
 
 /// Compact floating panel shown from the menu bar, redesigned around a
@@ -142,7 +131,7 @@ struct MenuBarPanel: View {
     private func systemTags(_ snapshot: MetricsSnapshot) -> [String] {
         var tags: [String] = []
         if let cpu = Self.displayable(snapshot.hardware?.cpuModel) { tags.append(cpu) }
-        if let ram = Self.displayable(snapshot.hardware?.totalRAM) { tags.append(ram) }
+        if let ram = Self.displayable(snapshot.hardware?.totalRam) { tags.append(ram) }
         if let os = Self.displayable(snapshot.hardware?.osVersion) { tags.append(os) }
         if let up = snapshot.uptime { tags.append("up \(up)") }
         if let gpu = Self.gpuName(snapshot.gpu?.first), !gpu.isEmpty { tags.append(gpu) }

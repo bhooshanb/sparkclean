@@ -128,8 +128,8 @@ final class StatusViewModel: ObservableObject {
             let tx = snapshot.network?.compactMap(\.txRateMbs).reduce(0, +)
             push(&rxHistory, rx)
             push(&txHistory, tx)
-            push(&diskReadHistory, snapshot.diskIO?.readRate)
-            push(&diskWriteHistory, snapshot.diskIO?.writeRate)
+            push(&diskReadHistory, snapshot.diskIo?.readRate)
+            push(&diskWriteHistory, snapshot.diskIo?.writeRate)
         }
     }
 
@@ -147,11 +147,11 @@ final class StatusViewModel: ObservableObject {
     var formattedTxRate: String { rateText(totalTxRate) }
 
     var formattedReadRate: String {
-        rateText(snapshot?.diskIO?.readRate ?? 0)
+        rateText(snapshot?.diskIo?.readRate ?? 0)
     }
 
     var formattedWriteRate: String {
-        rateText(snapshot?.diskIO?.writeRate ?? 0)
+        rateText(snapshot?.diskIo?.writeRate ?? 0)
     }
 
     var memoryUsedText: String {

@@ -37,6 +37,7 @@ struct OptimizeView: View {
                 startPoint: .top, endPoint: .bottom)
             .ignoresSafeArea()
         )
+        .accessibilityElement(children: .contain)
         .accessibilityLabel("Optimize")
     }
 }
@@ -86,6 +87,15 @@ struct OptimizeIdleView: View {
 struct OptimizePreviewView: View {
     @ObservedObject var viewModel: OptimizeViewModel
 
+    /// Mole's own "Would apply N" count, not the number of rows listed.
+    private var runTitle: String {
+        switch viewModel.preview?.appliedCount ?? 0 {
+        case 0: return "Run Optimization Pass"
+        case 1: return "Run 1 Optimization"
+        case let count: return "Run \(count) Optimizations"
+        }
+    }
+
     var body: some View {
         VStack(spacing: 18) {
             HStack {
@@ -121,7 +131,7 @@ struct OptimizePreviewView: View {
                 Button {
                     viewModel.performOptimize()
                 } label: {
-                    Text("Run \(viewModel.orderedTasks.count) Optimizations")
+                    Text(runTitle)
                         .font(.system(size: 14, weight: .semibold))
                         .padding(.horizontal, 22)
                         .padding(.vertical, 10)
@@ -199,6 +209,9 @@ struct OptimizeCompleteView: View {
                 outcomeBadge("unchanged", viewModel.result?.unchangedCount ?? 0, SparkCleanTheme.textSecondary)
                 outcomeBadge("skipped", viewModel.result?.skippedCount ?? 0, SparkCleanTheme.caution)
                 outcomeBadge("unavailable", viewModel.result?.unavailableCount ?? 0, SparkCleanTheme.textTertiary)
+                if let attention = viewModel.result?.attentionCount, attention > 0 {
+                    outcomeBadge("need attention", attention, SparkCleanTheme.caution)
+                }
                 if let failed = viewModel.result?.failedCount, failed > 0 {
                     outcomeBadge("failed", failed, SparkCleanTheme.danger)
                 }

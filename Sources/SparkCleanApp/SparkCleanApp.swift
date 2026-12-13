@@ -30,6 +30,10 @@ struct SparkCleanApp: App {
                 }
                 .disabled(!updater.canCheckForUpdates)
             }
+            CommandGroup(replacing: .appSettings) {
+                Button("Settings…") { appModel.openSettings() }
+                    .keyboardShortcut(",", modifiers: [.command])
+            }
             CommandGroup(after: .newItem) {
                 Button("Clean…") { appModel.section = .clean }
                     .keyboardShortcut("1", modifiers: [.command])
@@ -45,16 +49,8 @@ struct SparkCleanApp: App {
             CommandGroup(after: .toolbar) {
                 Button("Operation History…") { appModel.openHistory() }
                     .keyboardShortcut("y", modifiers: [.command])
-                Divider()
-                Button("Settings…") { appModel.openSettings() }
-                    .keyboardShortcut(",", modifiers: [.command])
             }
         }
-
-        // Menu bar mini monitor (Section 11), gated by the General setting.
-        // SceneBuilder cannot branch, so visibility is enforced in AppKit:
-        // the status item hides itself when the preference is off.
-        MenuBarScene(appModel: appModel)
     }
 }
 

@@ -45,6 +45,7 @@ struct StatusView: View {
             .frame(maxWidth: .infinity)
         }
         .background(SparkCleanTheme.background)
+        .accessibilityElement(children: .contain)
         .accessibilityLabel("Status dashboard")
         // Apply interval / process-monitoring changes to the live stream.
         .onChange(of: prefs.statusWatchInterval) { _, _ in
@@ -159,7 +160,7 @@ struct StatusView: View {
             let gpu = (snapshot?.gpu?.first).flatMap { GPUStatusSummary($0) }
 
             cpu = Self.displayable(h?.cpuModel) ?? "—"
-            ram = Self.displayable(h?.totalRAM) ?? "—"
+            ram = Self.displayable(h?.totalRam) ?? "—"
             os = Self.displayable(h?.osVersion) ?? "—"
             disk = Self.displayable(h?.diskSize) ?? "—"
             gpuName = gpu?.name
@@ -414,7 +415,7 @@ struct StatusView: View {
                     value: "\(bytesText(Int64(used))) / \(bytesText(Int64(gpu.memoryTotal ?? 0)))")
             }
             MetricRow(label: "Temp", value: viewModel.gpuTempText)
-            if let note = gpu.note, !note.isEmpty {
+            if let note = gpu.note, !note.isEmpty, !note.hasPrefix("sppci_") {
                 Text(note)
                     .font(.system(size: 10))
                     .foregroundStyle(SparkCleanTheme.textTertiary)

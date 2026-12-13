@@ -9,3 +9,4 @@ Resources/AppIcon.icns
 # Private signing keys
 *.key
 sparkle_priv.key
+.build.old-molemac

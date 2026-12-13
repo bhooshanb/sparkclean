@@ -66,6 +66,7 @@ struct HistorySheet: View {
         .frame(width: 720, height: 560)
         .background(SparkCleanTheme.panel)
         .onAppear { load() }
+        .accessibilityElement(children: .contain)
         .accessibilityLabel("Operation history")
     }
 

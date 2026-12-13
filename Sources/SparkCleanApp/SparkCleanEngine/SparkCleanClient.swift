@@ -71,37 +71,20 @@ struct SparkCleanClient: Sendable {
     func clean() async throws -> CleanSummary {
         let mo = try locate().url.path
         let result = try await runner.run(mo, arguments: ["clean"], timeout: 30 * 60)
-        guard result.succeeded else {
+        let summary = CleanOutputParser.parse(result.stdout, dryRun: false)
+        // An incomplete run exits non-zero after it has already removed files;
+        // report what was done instead of discarding it.
+        let partial = summary.cancelled && summary.totalBytes != nil
+            && !result.timedOut && !result.wasCancelled
+        guard result.succeeded || partial else {
             throw SparkCleanClientError.invalidOutput(stderrSummary(result))
         }
-        return CleanOutputParser.parse(result.stdout, dryRun: false)
+        return summary
     }
 
-    /// Manage the clean whitelist: returns the current rules.
-    func readWhitelist() -> [String] {
-        let path = NSString(string: "~/.config/mole/whitelist").expandingTildeInPath
-        guard let raw = try? String(contentsOfFile: path, encoding: .utf8) else { return [] }
-        return raw.split(separator: "\n")
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty && !$0.hasPrefix("#") }
-    }
-
-    /// Append rules to ~/.config/mole/whitelist (Mole's own protection file).
-    func addToWhitelist(_ patterns: [String]) throws {
-        let path = NSString(string: "~/.config/mole/whitelist").expandingTildeInPath
-        let dir = (path as NSString).deletingLastPathComponent
-        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-        let existing = Set(readWhitelist())
-        let additions = patterns.filter { !existing.contains($0) }
-        guard !additions.isEmpty else { return }
-        if !FileManager.default.fileExists(atPath: path) {
-            FileManager.default.createFile(atPath: path, contents: nil)
-        }
-        let handle = try FileHandle(forWritingTo: URL(fileURLWithPath: path))
-        defer { try? handle.close() }
-        try handle.seekToEnd()
-        let blob = Data(("\n" + additions.joined(separator: "\n") + "\n").utf8)
-        try handle.write(contentsOf: blob)
+    /// Mole's clean whitelist, with the installed Mole's defaults.
+    func whitelist() -> MoleWhitelist {
+        MoleWhitelist(defaults: effectiveLocator.locate().flatMap { MoleWhitelist.loadDefaults(mo: $0.url) })
     }
 
     // MARK: - Uninstall
@@ -120,36 +103,41 @@ struct SparkCleanClient: Sendable {
         return try SparkCleanJSON.decode([AppInventoryItem].self, from: data)
     }
 
-    /// `mo uninstall <name> --dry-run` — the real per-app file plan.
+    /// `mo uninstall <names…> --dry-run` — the real file plan.
     /// The plan text is parsed from the CLI's own output; nothing is invented.
-    func uninstallPlan(app: AppInventoryItem) async throws -> UninstallPlan {
+    func uninstallPlan(apps: [AppInventoryItem]) async throws -> UninstallPlan {
         let mo = try locate().url.path
         let result = try await runner.runWithStdin(
             mo,
-            arguments: ["uninstall", app.uninstallName, "--dry-run"],
+            arguments: ["uninstall"] + apps.map(\.uninstallName) + ["--dry-run"],
             stdin: Data("y\n".utf8),
             timeout: 10 * 60)
-        guard result.succeeded else {
+        let plan = UninstallOutputParser.parse(result.stdout, dryRun: true)
+        // Mole exits 1 when it refuses every app; that is an answer, not a failure.
+        guard result.succeeded || !plan.refusals.isEmpty else {
             throw SparkCleanClientError.invalidOutput(stderrSummary(result))
         }
-        return UninstallOutputParser.parse(
-            result.stdout, appName: app.name, dryRun: true)
+        return plan
     }
 
-    /// `mo uninstall <name>` — real uninstall through Mole (Trash by default).
-    /// Mole asks two interactive confirmations; both are answered "y" because
-    /// the app has already shown the plan and required explicit user consent.
-    func uninstall(app: AppInventoryItem) async throws -> UninstallPlan {
-        let mo = try locate().url.path
-        let result = try await runner.runWithStdin(
-            mo,
-            arguments: ["uninstall", app.uninstallName],
-            stdin: Data("y\ny\n".utf8),
-            timeout: 15 * 60)
-        guard result.succeeded else {
-            throw SparkCleanClientError.invalidOutput(stderrSummary(result))
+    /// Shell script that runs `mo uninstall` in a real terminal. Mole refuses to
+    /// remove anything unless a person confirms at its own prompt, so the app
+    /// hands over to Terminal and never answers for them.
+    static func uninstallScript(mo: String, names: [String]) -> String {
+        func quoted(_ value: String) -> String {
+            "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
         }
-        return UninstallOutputParser.parse(result.stdout, appName: app.name, dryRun: false)
+        let arguments = names.filter { !$0.hasPrefix("-") }.map(quoted).joined(separator: " ")
+        return "#!/bin/sh\nrm -f \"$0\"\nclear\n\(quoted(mo)) uninstall \(arguments)\n"
+    }
+
+    func uninstallInTerminalScript(apps: [AppInventoryItem]) throws -> URL {
+        let script = Self.uninstallScript(mo: try locate().url.path, names: apps.map(\.uninstallName))
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("SparkClean-uninstall-\(UUID().uuidString).command")
+        try script.write(to: url, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: url.path)
+        return url
     }
 
     // MARK: - Optimize
@@ -232,7 +220,7 @@ struct SparkCleanClient: Sendable {
         guard let snapshot = try? SparkCleanJSON.decode(MetricsSnapshot.self, from: result.outputData) else {
             throw SparkCleanClientError.invalidOutput("status did not return valid JSON")
         }
-        return snapshot
+        return snapshot.fillingGPUUsage(GPUUsageSampler.currentUsage())
     }
 
     /// NDJSON stream from the CLI's warm collector: `mo status --watch`.
@@ -246,7 +234,7 @@ struct SparkCleanClient: Sendable {
                         if Task.isCancelled { break }
                         guard !line.isEmpty else { continue }
                         if let snapshot = try? SparkCleanJSON.decode(MetricsSnapshot.self, from: Data(line.utf8)) {
-                            continuation.yield(snapshot)
+                            continuation.yield(snapshot.fillingGPUUsage(GPUUsageSampler.currentUsage()))
                         }
                     }
                     continuation.finish()

@@ -26,6 +26,7 @@ struct AppsView: View {
         }
         .background(SparkCleanTheme.background)
         .onAppear { viewModel.loadIfNeeded() }
+        .accessibilityElement(children: .contain)
         .accessibilityLabel("Apps")
     }
 }
@@ -108,7 +109,7 @@ struct UninstallPane: View {
                     viewModel.load()
                 }
                 Spacer()
-            case .loaded, .planning, .cleaning, .complete:
+            case .loaded, .planning, .complete:
                 if viewModel.filteredApps.isEmpty {
                     Spacer()
                     EmptyStateView(
@@ -125,6 +126,16 @@ struct UninstallPane: View {
         }
         .sheet(isPresented: $viewModel.showConfirmation) {
             UninstallConfirmationSheet(viewModel: viewModel)
+        }
+        .alert(
+            "Could not uninstall",
+            isPresented: Binding(
+                get: { viewModel.removalError != nil },
+                set: { if !$0 { viewModel.removalError = nil } })
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(viewModel.removalError ?? "")
         }
         .overlay {
             if case .complete(let message) = viewModel.phase {
@@ -161,6 +172,13 @@ struct UninstallPane: View {
                 .font(.system(size: 13))
                 .foregroundStyle(SparkCleanTheme.textSecondary)
             Spacer()
+            if viewModel.phase == .planning {
+                ProgressView()
+                    .controlSize(.small)
+                Text("Reading the uninstall plan…")
+                    .font(.system(size: 12))
+                    .foregroundStyle(SparkCleanTheme.textSecondary)
+            }
             Button {
                 viewModel.requestRemove()
             } label: {
@@ -173,7 +191,7 @@ struct UninstallPane: View {
                     .foregroundStyle(viewModel.selectedCount > 0 ? .white : SparkCleanTheme.textTertiary)
             }
             .buttonStyle(.plain)
-            .disabled(viewModel.selectedCount == 0 || viewModel.phase == .cleaning)
+            .disabled(viewModel.selectedCount == 0 || viewModel.phase == .planning)
             .keyboardShortcut(.return, modifiers: [])
             .accessibilityHint("Fetches the CLI uninstall plan, then asks for confirmation")
         }
@@ -321,25 +339,34 @@ struct UninstallConfirmationSheet: View {
             }
 
             if let plan = viewModel.plan {
-                Text("SparkClean will remove “\(plan.appName)” and the associated files below. Files go to the Trash and can be recovered until it is emptied.")
-                    .font(.system(size: 13))
-                    .foregroundStyle(SparkCleanTheme.textSecondary)
+                if !plan.files.isEmpty {
+                    Text("Removing \(plan.appNames.map { "“\($0)”" }.joined(separator: ", ")). Terminal opens next, where Mole asks you to confirm. Files go to the Trash and can be recovered until it is emptied.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(SparkCleanTheme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
 
-                SparkCleanCard {
-                    VStack(alignment: .leading, spacing: 8) {
-                        if let total = plan.totalSize {
-                            summaryRow("Total size", total)
+                    SparkCleanCard {
+                        VStack(alignment: .leading, spacing: 8) {
+                            if let total = plan.totalSize {
+                                summaryRow("Total size", total)
+                            }
+                            summaryRow("Files", "\(plan.files.count)")
                         }
-                        summaryRow("Files", "\(plan.files.count)")
-                        summaryRow("Mode", plan.dryRun ? "Preview" : "Trash (recoverable)")
                     }
+                }
+
+                ForEach(plan.refusals + plan.notes, id: \.self) { note in
+                    Label(note, systemImage: "exclamationmark.circle")
+                        .font(.system(size: 12))
+                        .foregroundStyle(SparkCleanTheme.caution)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 SectionLabel(text: "Files to be removed")
                 ScrollView {
                     VStack(alignment: .leading, spacing: 6) {
                         if plan.files.isEmpty {
-                            Text("The CLI reported no removable files for this app.")
+                            Text("Nothing will be removed.")
                                 .font(.system(size: 12))
                                 .foregroundStyle(SparkCleanTheme.textTertiary)
                         }
@@ -370,19 +397,19 @@ struct UninstallConfirmationSheet: View {
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                Button("Remove", role: .destructive) {
+                Button("Continue in Terminal", role: .destructive) {
                     dismiss()
                     viewModel.performUninstall()
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(SparkCleanTheme.danger)
-                .keyboardShortcut(.defaultAction)
-                .disabled(viewModel.plan == nil)
+                .disabled(viewModel.plan?.files.isEmpty != false)
             }
         }
         .padding(24)
         .frame(width: 560, height: 540)
         .background(SparkCleanTheme.panel)
+        .accessibilityElement(children: .contain)
         .accessibilityLabel("Uninstall confirmation")
     }
 
@@ -582,6 +609,7 @@ struct CaskUpgradeSheet: View {
         .frame(width: 520, height: 400)
         .background(SparkCleanTheme.panel)
         .interactiveDismissDisabled(!viewModel.upgradeFinished)
+        .accessibilityElement(children: .contain)
         .accessibilityLabel("Cask upgrade progress")
     }
 
@@ -707,66 +735,56 @@ struct StartupPane: View {
     }
 
     private var launchAgentsList: some View {
-        Group {
-            if viewModel.userAgents.isEmpty {
-                Spacer()
-                EmptyStateView(
-                    icon: "person.crop.rectangle.stack",
-                    title: "No user launch agents",
-                    message: "Nothing is registered in ~/Library/LaunchAgents.")
-                Spacer()
-            } else {
-                ScrollView {
-                    LazyVStack(spacing: 8) {
-                        ForEach(viewModel.userAgents) { agent in
-                            LaunchAgentRow(agent: agent)
-                        }
-                    }
-                    .padding(.horizontal, 36)
-                    .padding(.bottom, 16)
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 8) {
+                SectionLabel(text: "Your launch agents (~/Library/LaunchAgents)")
+                if viewModel.userAgents.isEmpty { emptyNote("None.") }
+                ForEach(viewModel.userAgents, id: \.path) { agent in
+                    LaunchAgentRow(agent: agent)
                 }
+
+                SectionLabel(text: "All users (/Library/LaunchAgents) · changes need an administrator")
+                    .padding(.top, 10)
+                if viewModel.systemAgents.isEmpty { emptyNote("None.") }
+                ForEach(viewModel.systemAgents, id: \.path) { agent in
+                    LaunchAgentRow(agent: agent)
+                }
+
+                SectionLabel(text: "Login items")
+                    .padding(.top, 10)
+                loginItemsList
+            }
+            .padding(.horizontal, 36)
+            .padding(.bottom, 16)
+        }
+    }
+
+    @ViewBuilder
+    private var loginItemsList: some View {
+        if viewModel.loginItemsUnavailable {
+            emptyNote(viewModel.loginItemsErrorCode == -1743
+                ? "macOS denied automation access to System Events. Allow SparkClean under Privacy & Security → Automation, then refresh."
+                : "Could not read login items (error \(viewModel.loginItemsErrorCode)). Check Privacy & Security → Automation, then refresh.")
+            Button("Open Automation Settings") {
+                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation") {
+                    NSWorkspace.shared.open(url)
+                }
+            }
+            .buttonStyle(.bordered)
+        } else if viewModel.loginItems.isEmpty {
+            emptyNote("No classic login items are registered for your account.")
+        } else {
+            ForEach(viewModel.loginItems) { item in
+                LoginItemRow(item: item)
             }
         }
     }
 
-    private var loginItemsList: some View {
-        Group {
-            if viewModel.loginItemsUnavailable {
-                Spacer()
-                VStack(spacing: 12) {
-                    EmptyStateView(
-                        icon: "lock.shield",
-                        title: "Login items unavailable",
-                        message: viewModel.loginItemsErrorCode == -1743
-                            ? "macOS denied automation access to System Events. Open System Settings → Privacy & Security → Automation and allow SparkClean, then refresh."
-                            : "Could not read login items (error \(viewModel.loginItemsErrorCode)). Grant access in System Settings → Privacy & Security → Automation, then refresh.")
-                    Button("Open Automation Settings") {
-                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation") {
-                            NSWorkspace.shared.open(url)
-                        }
-                    }
-                    .buttonStyle(.bordered)
-                }
-                Spacer()
-            } else if viewModel.loginItems.isEmpty {
-                Spacer()
-                EmptyStateView(
-                    icon: "person.crop.rectangle.stack",
-                    title: "No login items",
-                    message: "No classic login items are registered for your account.")
-                Spacer()
-            } else {
-                ScrollView {
-                    LazyVStack(spacing: 8) {
-                        ForEach(viewModel.loginItems) { item in
-                            LoginItemRow(item: item)
-                        }
-                    }
-                    .padding(.horizontal, 36)
-                    .padding(.bottom, 16)
-                }
-            }
-        }
+    private func emptyNote(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 12))
+            .foregroundStyle(SparkCleanTheme.textTertiary)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
