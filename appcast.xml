@@ -3,13 +3,13 @@
     <channel>
         <title>SparkClean</title>
         <item>
-            <title>1.0.2</title>
-            <pubDate>Sun, 13 Dec 2026 22:53:01 +0530</pubDate>
-            <sparkle:version>32</sparkle:version>
-            <sparkle:shortVersionString>1.0.2</sparkle:shortVersionString>
+            <title>1.0.3</title>
+            <pubDate>Sun, 13 Dec 2026 23:01:14 +0530</pubDate>
+            <sparkle:version>33</sparkle:version>
+            <sparkle:shortVersionString>1.0.3</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <enclosure url="https://github.com/bhooshanb/sparkclean/releases/download/v1.0.2/SparkClean.zip" length="2493604" type="application/octet-stream" sparkle:edSignature="18hsyMZw+/150huy1LkzG3JcWT/P7PmZT/4o02VQOuJ8AQDtdbKlH59gtVIFv6Wx41i5ND3jImiUTxRsSUU5Ag=="/>
+            <enclosure url="https://github.com/bhooshanb/sparkclean/releases/download/v1.0.3/SparkClean.zip" length="2495437" type="application/octet-stream" sparkle:edSignature="3YRdw0wt3lxfcbgpbADpJsgzMj3RWAZjz1PX4qlu97vTJaTWiUsiafKBx2hfn61LamwCYles9fBe4xXT2OlEAA=="/>
         </item>
     </channel>
 </rss>
